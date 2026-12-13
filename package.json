@@ -150,6 +150,8 @@
 		"shell-quote": "^1.11.0",
 		"tinypool": "^2.1.2",
 		"esbuild": "$esbuild",
-		"zod": "^4.6.7"
+		"zod": "^4.6.7",
+		"cross-spawn": "^7.1.2",
+		"ws": "^8.23.2"
 	}
 }
