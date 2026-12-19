@@ -58,7 +58,7 @@
 		"@anthropic-ai/claude-agent-sdk": "^0.3.185",
 		"@hono/node-server": "^2.0.10",
 		"@hono/trpc-server": "^0.4.2",
-		"@oclif/core": "^4.8.0",
+		"@oclif/core": "^5.1.17",
 		"@octokit/rest": "^22.0.1",
 		"@opencode-ai/sdk": "^1.14.25",
 		"@sentry/node": "^10.58.0",
@@ -78,7 +78,7 @@
 		"hono": "^4.13.11",
 		"jira.js": "^5.3.0",
 		"js-yaml": "^4.3.2",
-		"llmist": "^18.4.1",
+		"llmist": "^19.0.0",
 		"marklassian": "^1.1.0",
 		"open": "^11.0.0",
 		"ora": "^9.3.0",
@@ -150,6 +150,8 @@
 		"shell-quote": "^1.11.0",
 		"tinypool": "^2.1.2",
 		"esbuild": "$esbuild",
-		"zod": "^4.6.7"
+		"zod": "^4.6.7",
+		"ws": "^8.23.4",
+		"cross-spawn": "^7.1.2"
 	}
 }
