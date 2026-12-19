@@ -65,7 +65,7 @@
 		"@trpc/client": "^11.10.0",
 		"@trpc/server": "^11.10.0",
 		"@types/archiver": "^7.0.0",
-		"archiver": "^8.0.0",
+		"archiver": "^7.0.1",
 		"bcrypt": "^6.0.0",
 		"bullmq": "^5.76.2",
 		"chalk": "^5.4.1",
