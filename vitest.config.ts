@@ -62,8 +62,12 @@ const sharedTest = {
 	// maxForks: 4 in CI (lower memory pressure), 8 locally (12 CPUs available)
 	// minForks: 2 avoids cold-start overhead on worker spin-up
 	pool: 'forks' as const,
-	maxForks: isCI ? 4 : 8,
-	minForks: 2,
+	poolOptions: {
+		forks: {
+			maxForks: isCI ? 4 : 8,
+			minForks: 2,
+		},
+	},
 };
 
 export default defineConfig({
@@ -177,7 +181,7 @@ export default defineConfig({
 					testTimeout: 30_000,
 					hookTimeout: 30_000,
 					pool: 'forks',
-					singleFork: true,
+					poolOptions: { forks: { singleFork: true } },
 					deps: {
 						moduleDirectories: ['node_modules'],
 					},
