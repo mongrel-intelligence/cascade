@@ -3,6 +3,7 @@
 	"version": "1.0.0",
 	"description": "AI-powered PM-to-Code automation platform",
 	"type": "module",
+	"packageManager": "npm@10.9.2",
 	"main": "dist/router/index.js",
 	"scripts": {
 		"dev": "node --env-file=.env --import tsx/esm --watch src/router/index.ts",
@@ -147,6 +148,8 @@
 		"protobufjs": "^7.6.5",
 		"form-data": "^4.0.6",
 		"js-yaml": "^4.3.2",
+		"cross-spawn": "^7.1.2",
+		"ws": "^8.23.0",
 		"shell-quote": "^1.11.0",
 		"tinypool": "^2.1.2",
 		"esbuild": "$esbuild",
