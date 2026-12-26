@@ -1,19 +1,21 @@
+# Pull request
+
 ## Summary
 
-<!-- What does this PR do and why? -->
+Describe the resulting behavior and the concrete problem it addresses.
 
-## Test Plan
+## What and why
 
-<!-- How was this tested? -->
+Explain the changes and any choices a reviewer needs to assess.
 
-- [ ] Unit tests pass (`npm test`)
-- [ ] Linter passes (`npm run lint`)
-- [ ] Type check passes (`npm run typecheck`)
-- [ ] Tested manually (describe below)
+## Tests
 
-## Checklist
+Report local verification results (`npm run lint`, `npm run typecheck`, `npm test`) and name any CI checks that remain deferred.
 
-- [ ] My code follows the project's code style
-- [ ] I have added tests for new functionality
-- [ ] I have updated documentation if needed
-- [ ] My commits follow [Conventional Commits](https://www.conventionalcommits.org/)
+## Documentation
+
+Describe updated documentation or explain why none is needed.
+
+## Breaking changes and rollout
+
+State breaking changes, rollout requirements, or deliberate omissions.

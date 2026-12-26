@@ -3,6 +3,7 @@
 	"version": "1.0.0",
 	"description": "AI-powered PM-to-Code automation platform",
 	"type": "module",
+	"packageManager": "npm@10.9.2",
 	"main": "dist/router/index.js",
 	"scripts": {
 		"dev": "node --env-file=.env --import tsx/esm --watch src/router/index.ts",
