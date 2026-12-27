@@ -598,6 +598,7 @@ describe('runsRepository (integration)', () => {
 			await markDebugAnalysisRunning(runId);
 			const running = await getDebugAnalysisRunState(runId);
 			expect(running?.status).toBe('running');
+			expect(running?.error).toBeNull();
 			expect(isDebugAnalysisRunActive(running)).toBe(true);
 
 			// Success clears the lifecycle row.
@@ -615,11 +616,18 @@ describe('runsRepository (integration)', () => {
 			await markDebugAnalysisRunning(runId);
 			// Idempotent upsert keyed by analyzed run — a second mark must not create
 			// a duplicate row (PK on analyzed_run_id).
-			await markDebugAnalysisFailed(runId);
+			await markDebugAnalysisFailed(runId, 'Model not found: some/model');
 
 			const state = await getDebugAnalysisRunState(runId);
 			expect(state?.status).toBe('failed');
+			expect(state?.error).toBe('Model not found: some/model');
 			expect(isDebugAnalysisRunActive(state)).toBe(false);
+
+			// A re-run re-marks running and clears the previous attempt's reason.
+			await markDebugAnalysisRunning(runId);
+			const rerun = await getDebugAnalysisRunState(runId);
+			expect(rerun?.status).toBe('running');
+			expect(rerun?.error).toBeNull();
 		});
 
 		it('is removed when the analyzed run is deleted (ON DELETE CASCADE)', async () => {

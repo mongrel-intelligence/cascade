@@ -1,0 +1,88 @@
+---
+id: 026
+slug: debug-analysis-failed-run-status
+level: spec-light
+title: Debug analysis — mark failed debug agent runs as failed and surface the engine error
+created: 2026-12-27
+status: done
+locked_at: 9a825ba40e23ea78da868ab1183be264d4b26c94
+---
+
+# 026: Debug analysis — failed debug agent runs are `failed`, not a garbage `completed` analysis (light)
+
+## Why
+
+WAT-1768. When the debug agent run itself fails (engine/model error), `runAgent('debug', …)` returns `success: false` without throwing. The debug runner ignores `success`: it stores a `debug_analyses` row whose `summary` is the first 500 chars of whatever output exists (observed: the echoed input prompt), then deletes the `debug_analysis_status` row as if the analysis succeeded. The dashboard shows a finished-looking analysis with a nonsense summary and no hint that the engine crashed (observed live: debug run failed with `Model not found: google/gemini-3-flash-preview`).
+
+Even on the paths that already mark `failed` (thrown errors, worker project-load failure), the status row has no place for a reason, so the dashboard and CLI can only say "Debug analysis failed".
+
+## What
+
+- `triggerDebugAnalysis` (`src/triggers/shared/debug-runner.ts`) branches on `agentResult.success`. On failure it marks the status `failed` with the engine error (fallback message when empty), does **not** store a `debug_analyses` row, does **not** post the PM summary comment, and does **not** clear the status row. It returns normally, as before (the failure is recorded, not rethrown).
+- The `debug_analysis_status` table gains a nullable `error` text column (migration `0062`). `markDebugAnalysisFailed(analyzedRunId, error)` requires a reason and persists it; `markDebugAnalysisRunning` resets it to null; `getDebugAnalysisRunState` returns it.
+- Every `failed` writer supplies a reason: the runner's failed-result branch (`agentResult.error`), its catch block (thrown error message), and the worker's project-load failure (`Project not found: …`). The required parameter gives a compile-time guarantee that no caller can leave the reason out.
+- `runs.getDebugAnalysisStatus` returns `{ status: 'failed', error }` (error is `string | null`). The web Debug Analysis panel shows the reason under the "Debug analysis failed" message, and `cascade runs debug --wait` prints it.
+
+## Out of scope
+
+- The `undefined` work-item prompt bug and the invalid default debug model (separate tickets).
+- Surfacing `failed` on hard kills (watchdog/OOM). That gap remains a separate follow-up.
+
+## Acceptance Criteria
+
+1. WHEN the debug agent returns `success: false`, the runner SHALL mark the analysis `failed` with `agentResult.error`, SHALL NOT call `storeDebugAnalysis`, SHALL NOT post the PM comment, and SHALL NOT call `clearDebugAnalysisStatus`.
+2. WHEN the failed result carries no error text, the runner SHALL record a non-empty fallback reason that names the debug run id.
+3. WHEN the debug agent succeeds, the runner SHALL store the analysis, post the comment, and clear the status, as before.
+4. WHEN `runAgent` throws, the runner SHALL mark `failed` with the thrown error's message (non-empty fallback when it has none) and rethrow.
+5. WHEN a status row is `failed` with an error and no analysis exists, `getDebugAnalysisStatus` SHALL return `{ status: 'failed', error }`. The web panel and the CLI SHALL display that error.
+6. WHEN an analysis is re-marked `running`, the previously stored error SHALL be cleared.
+7. All new/modified code has corresponding tests; test, lint, and typecheck commands pass.
+
+## Execution (TDD task list)
+
+### 1. Persist a failure reason
+
+**Tests first**:
+- `tests/unit/db/repositories/debugAnalysisRepository.test.ts`: `markDebugAnalysisFailed` upserts `error` in both `values` and `set`; `markDebugAnalysisRunning` sets `error: null`; `getDebugAnalysisRunState` returns `error`. Expected red: missing `error` keys.
+- `tests/integration/db/runsRepository.test.ts`: failed-with-reason round-trips; re-marking running clears it (runs in CI).
+
+**Implementation**: migration `src/db/migrations/0062_debug_analysis_status_error.sql` plus a journal entry; `error: text('error')` in `src/db/schema/runs.ts`; repository signature `markDebugAnalysisFailed(analyzedRunId: string, error: string)`; `DebugAnalysisRunState.error: string | null`.
+
+### 2. Runner branches on `agentResult.success`
+
+**Tests first** (`tests/unit/triggers/debug-runner.test.ts`): failed result with error → AC1. Failed result with empty error → AC2. The echoed-prompt output must not reach `storeDebugAnalysis`. Thrown error → AC4 with message. The existing success tests also assert `clearDebugAnalysisStatus` and no `markDebugAnalysisFailed`. Expected red: `storeDebugAnalysis` called with the echoed prompt as summary.
+
+**Implementation** (`src/triggers/shared/debug-runner.ts`; `src/worker-entry.ts` passes its reason).
+
+### 3. Surface the reason in API, web and CLI
+
+**Tests first**: `tests/unit/api/routers/runs.test.ts` failed status → `{ status: 'failed', error }`; `tests/unit/web/debug-analysis.test.ts` failed view renders the error; `tests/unit/cli/dashboard/runs/runs.test.ts` the failed poll prints the error.
+
+**Implementation**: `src/api/routers/runs.ts`, `web/src/components/debug/debug-analysis.tsx`, `src/cli/dashboard/runs/debug.ts`.
+
+## Manual Verification (for `[manual]`-tagged ACs only)
+
+n/a — all ACs auto-tested.
+
+## Documentation Impact
+
+| File | Change |
+|---|---|
+| `src/triggers/README.md`, `docs/architecture/{01-services,03-trigger-system,09-database}.md` | Debug lifecycle: a failed agent result marks `failed` with the engine error; the `error` column and its API surfacing |
+| `CHANGELOG.md` | `## Unreleased → Fixed` entry (repo convention; the repo has no `changelog.d/` fragment tooling) |
+
+## Verification
+
+`npm run build`, `npm run build:web`, `npm run typecheck`, `npm run lint` pass locally. `npm test` passes except 3 timeouts in `tests/unit/integrations/pm-conformance.test.ts`, which also fail on unchanged `origin/dev` in this sandbox (baseline, unrelated). The integration repository test and the migration run in CI (no Postgres in the sandbox).
+
+## Progress
+
+<!-- /implement updates these as it works. Do not edit manually. -->
+- [x] AC #1 — debug-runner.test.ts › failed result: marks failed with engine error, no store/comment/clear
+- [x] AC #2 — debug-runner.test.ts › fallback reason naming the debug run
+- [x] AC #3 — debug-runner.test.ts › success-path tests (store, comment, clear; no failed mark)
+- [x] AC #4 — debug-runner.test.ts › thrown error marks failed with message + empty-message fallback, rethrows
+- [x] AC #5 — api/routers/runs.test.ts, web/debug-analysis.test.ts, cli/dashboard/runs/runs.test.ts
+- [x] AC #6 — debugAnalysisRepository.test.ts (error: null on running upsert); integration runsRepository.test.ts round-trip runs in CI
+- [x] AC #7 — build, build:web, typecheck, lint pass; npm test green except baseline pm-conformance timeouts (also fail on origin/dev)
+- review: z:local-review gate round 1 PASS; worth-considering empty-thrown-message fallback fixed; nits fixed

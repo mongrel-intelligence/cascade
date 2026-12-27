@@ -136,6 +136,33 @@ async function postDebugComment(
 	}
 }
 
+/**
+ * Durably mark the analysis `failed` with a reason the dashboard/CLI can show.
+ * Best-effort: a status-write error is logged, never allowed to mask the
+ * original failure.
+ */
+async function recordDebugAnalysisFailure(analyzedRunId: string, reason: string): Promise<void> {
+	await markDebugAnalysisFailed(analyzedRunId, reason).catch((statusErr) => {
+		logger.warn('Failed to mark debug analysis failed', {
+			analyzedRunId,
+			error: String(statusErr),
+		});
+	});
+}
+
+/** The failure reason for a debug agent result, with a fallback when the engine gave none. */
+function debugRunFailureReason(agentResult: AgentResult): string {
+	const error = agentResult.error?.trim();
+	if (error) return error;
+	return `Debug agent run ${agentResult.runId ?? '(unknown run)'} failed without an error message`;
+}
+
+/** The failure reason for a thrown error, with a fallback when it carries no message. */
+function thrownFailureReason(err: unknown): string {
+	const message = (err instanceof Error ? err.message : String(err)).trim();
+	return message || 'Debug analysis failed with an error that has no message';
+}
+
 export async function triggerDebugAnalysis(
 	analyzedRunId: string,
 	project: ProjectConfig,
@@ -180,6 +207,22 @@ export async function triggerDebugAnalysis(
 			config,
 		});
 
+		if (!agentResult.success) {
+			// The debug agent itself failed (e.g. an engine/model error). `runAgent`
+			// reports that as a failed result rather than a throw, so it must be
+			// handled here: its output is not an analysis (typically empty or the
+			// echoed input prompt), so store nothing, post nothing, and leave the
+			// status row `failed` with the engine's reason instead of clearing it.
+			const reason = debugRunFailureReason(agentResult);
+			logger.warn('Debug analysis agent run failed', {
+				analyzedRunId,
+				debugRunId: agentResult.runId,
+				error: reason,
+			});
+			await recordDebugAnalysisFailure(analyzedRunId, reason);
+			return;
+		}
+
 		const parsed = parseDebugOutput(agentResult.output);
 
 		await storeDebugAnalysis({
@@ -205,12 +248,11 @@ export async function triggerDebugAnalysis(
 		logger.info('Debug analysis completed', {
 			analyzedRunId,
 			debugRunId: agentResult.runId,
-			success: agentResult.success,
 		});
 	} catch (err) {
-		// Failure: persist `failed` so status reflects the failed analysis (not
-		// `idle`) and surfaces the re-run affordance. Don't let a status-write
-		// error mask the original failure.
+		// Thrown failure: persist `failed` (with the error message) so status
+		// reflects the failed analysis (not `idle`) and surfaces the re-run
+		// affordance. A failed-but-not-thrown agent result is handled above.
 		//
 		// Coverage caveat: this path only fires for catchable in-process errors. A
 		// hard kill (watchdog timeout / OOM), or this runner's own early
@@ -221,12 +263,7 @@ export async function triggerDebugAnalysis(
 		// dashboard already marked running — now marks `failed` at that site.)
 		// Surfacing `failed` on hard kill (e.g. router-side reconciliation on
 		// non-zero container exit) is a deliberate follow-up.
-		await markDebugAnalysisFailed(analyzedRunId).catch((statusErr) => {
-			logger.warn('Failed to mark debug analysis failed', {
-				analyzedRunId,
-				error: String(statusErr),
-			});
-		});
+		await recordDebugAnalysisFailure(analyzedRunId, thrownFailureReason(err));
 		throw err;
 	} finally {
 		if (logDir) {

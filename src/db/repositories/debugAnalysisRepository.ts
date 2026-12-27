@@ -20,6 +20,8 @@ export interface CreateDebugAnalysisInput {
 export interface DebugAnalysisRunState {
 	status: string;
 	updatedAt: Date | null;
+	/** Failure reason recorded with a `failed` status; null otherwise. */
+	error: string | null;
 }
 
 // ============================================================================
@@ -103,22 +105,27 @@ export async function markDebugAnalysisRunning(analyzedRunId: string): Promise<v
 	const db = getDb();
 	await db
 		.insert(debugAnalysisStatus)
-		.values({ analyzedRunId, status: 'running', updatedAt: new Date() })
+		.values({ analyzedRunId, status: 'running', error: null, updatedAt: new Date() })
 		.onConflictDoUpdate({
 			target: debugAnalysisStatus.analyzedRunId,
-			set: { status: 'running', updatedAt: new Date() },
+			// Clear any previous attempt's failure reason on re-run.
+			set: { status: 'running', error: null, updatedAt: new Date() },
 		});
 }
 
-/** Mark a debug analysis as failed (idempotent upsert keyed by analyzed run). */
-export async function markDebugAnalysisFailed(analyzedRunId: string): Promise<void> {
+/**
+ * Mark a debug analysis as failed (idempotent upsert keyed by analyzed run).
+ * `error` is required so every failure path records a reason the dashboard and
+ * CLI can surface.
+ */
+export async function markDebugAnalysisFailed(analyzedRunId: string, error: string): Promise<void> {
 	const db = getDb();
 	await db
 		.insert(debugAnalysisStatus)
-		.values({ analyzedRunId, status: 'failed', updatedAt: new Date() })
+		.values({ analyzedRunId, status: 'failed', error, updatedAt: new Date() })
 		.onConflictDoUpdate({
 			target: debugAnalysisStatus.analyzedRunId,
-			set: { status: 'failed', updatedAt: new Date() },
+			set: { status: 'failed', error, updatedAt: new Date() },
 		});
 }
 
@@ -137,7 +144,11 @@ export async function getDebugAnalysisRunState(
 ): Promise<DebugAnalysisRunState | null> {
 	const db = getDb();
 	const [row] = await db
-		.select({ status: debugAnalysisStatus.status, updatedAt: debugAnalysisStatus.updatedAt })
+		.select({
+			status: debugAnalysisStatus.status,
+			updatedAt: debugAnalysisStatus.updatedAt,
+			error: debugAnalysisStatus.error,
+		})
 		.from(debugAnalysisStatus)
 		.where(eq(debugAnalysisStatus.analyzedRunId, analyzedRunId));
 	return row ?? null;

@@ -235,7 +235,8 @@ export const runsRouter = router({
 			// Precedence:
 			//   1. An active `running` row wins and short-circuits the content lookup.
 			//   2. else a persisted analysis means a prior run completed.
-			//   3. else a `failed` status row means the last attempt errored out.
+			//   3. else a `failed` status row means the last attempt errored out
+			//      (returned with its recorded `error` reason).
 			//   4. else idle. (A stale `running` row — crashed worker — falls through
 			//      here so a crash never wedges the run as permanently `running`.)
 			const state = await getDebugAnalysisRunState(input.runId);
@@ -247,7 +248,9 @@ export const runsRouter = router({
 				return { status: 'completed' as const };
 			}
 			if (state?.status === 'failed') {
-				return { status: 'failed' as const };
+				// Surface the recorded reason (e.g. the debug engine's "Model not
+				// found" error). Null for rows written before reasons were recorded.
+				return { status: 'failed' as const, error: state.error ?? null };
 			}
 			return { status: 'idle' as const };
 		}),

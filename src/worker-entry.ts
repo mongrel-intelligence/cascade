@@ -253,13 +253,14 @@ export async function processDashboardJob(jobId: string, jobData: DashboardJobDa
 			// to `idle` after `DEBUG_ANALYSIS_RUNNING_STALE_MS`. Best-effort: a
 			// status-write error must not mask the original project-not-found failure.
 			const { markDebugAnalysisFailed } = await import('./db/repositories/runsRepository.js');
-			await markDebugAnalysisFailed(jobData.runId).catch((statusErr) => {
+			const reason = `Project not found: ${jobData.projectId}`;
+			await markDebugAnalysisFailed(jobData.runId, reason).catch((statusErr) => {
 				logger.warn('Failed to mark debug analysis failed', {
 					runId: jobData.runId,
 					error: String(statusErr),
 				});
 			});
-			throw new Error(`Project not found: ${jobData.projectId}`);
+			throw new Error(reason);
 		}
 		await triggerDebugAnalysis(jobData.runId, pc.project, pc.config, jobData.workItemId);
 	}
