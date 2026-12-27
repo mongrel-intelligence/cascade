@@ -890,7 +890,7 @@ describe('processDashboardJob - debug-analysis', () => {
 		// throw happens before triggerDebugAnalysis (whose catch would flip it to
 		// `failed`) is reached. The worker surfaces the failure here so status reads
 		// `failed` instead of leaving a `running` row to self-stale to `idle`.
-		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-xyz');
+		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-xyz', 'Project not found: bad-proj');
 	});
 
 	it('still throws the original project-not-found error when the failed-write fails (best-effort)', async () => {
@@ -908,7 +908,7 @@ describe('processDashboardJob - debug-analysis', () => {
 		await expect(processDashboardJob('job-debug-noproj', jobData)).rejects.toThrow(
 			'Project not found: bad-proj',
 		);
-		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-xyz');
+		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-xyz', 'Project not found: bad-proj');
 	});
 });
 

@@ -19,6 +19,7 @@ vi.mock('../../../../src/db/schema/index.js', () => ({
 	debugAnalysisStatus: {
 		analyzedRunId: 'analyzed_run_id',
 		status: 'status',
+		error: 'error',
 		updatedAt: 'updated_at',
 	},
 }));
@@ -187,26 +188,34 @@ describe('debugAnalysisRepository', () => {
 
 			expect(mockDb.db.insert).toHaveBeenCalled();
 			expect(mockDb.chain.values).toHaveBeenCalledWith(
-				expect.objectContaining({ analyzedRunId: 'run-1', status: 'running' }),
+				expect.objectContaining({ analyzedRunId: 'run-1', status: 'running', error: null }),
 			);
+			// Re-marking running (a re-run) must clear the previous attempt's failure reason.
 			expect(mockDb.chain.onConflictDoUpdate).toHaveBeenCalledWith(
 				expect.objectContaining({
-					set: expect.objectContaining({ status: 'running' }),
+					set: expect.objectContaining({ status: 'running', error: null }),
 				}),
 			);
 		});
 	});
 
 	describe('markDebugAnalysisFailed', () => {
-		it('upserts a failed status row keyed by analyzed run', async () => {
-			await markDebugAnalysisFailed('run-1');
+		it('upserts a failed status row with its reason keyed by analyzed run', async () => {
+			await markDebugAnalysisFailed('run-1', 'Model not found: some/model');
 
 			expect(mockDb.chain.values).toHaveBeenCalledWith(
-				expect.objectContaining({ analyzedRunId: 'run-1', status: 'failed' }),
+				expect.objectContaining({
+					analyzedRunId: 'run-1',
+					status: 'failed',
+					error: 'Model not found: some/model',
+				}),
 			);
 			expect(mockDb.chain.onConflictDoUpdate).toHaveBeenCalledWith(
 				expect.objectContaining({
-					set: expect.objectContaining({ status: 'failed' }),
+					set: expect.objectContaining({
+						status: 'failed',
+						error: 'Model not found: some/model',
+					}),
 				}),
 			);
 		});
@@ -226,11 +235,14 @@ describe('debugAnalysisRepository', () => {
 	describe('getDebugAnalysisRunState', () => {
 		it('returns the status row when present', async () => {
 			const updatedAt = new Date();
-			mockDb.chain.where.mockResolvedValueOnce([{ status: 'running', updatedAt }]);
+			mockDb.chain.where.mockResolvedValueOnce([{ status: 'failed', updatedAt, error: 'boom' }]);
 
 			const result = await getDebugAnalysisRunState('run-1');
 
-			expect(result).toEqual({ status: 'running', updatedAt });
+			expect(result).toEqual({ status: 'failed', updatedAt, error: 'boom' });
+			expect(mockDb.db.select).toHaveBeenCalledWith(
+				expect.objectContaining({ status: 'status', error: 'error' }),
+			);
 		});
 
 		it('returns null when no status row exists', async () => {

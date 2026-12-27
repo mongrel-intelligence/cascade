@@ -58,19 +58,22 @@ export function DebugAnalysisRunningIndicator() {
 /** Failed-status + synchronous-trigger-error messaging, shared by both views. */
 function DebugAnalysisErrors({
 	status,
+	failureError,
 	isTriggerError,
 	triggerError,
 }: {
 	status: DebugAnalysisStatus | undefined;
+	failureError: string | null | undefined;
 	isTriggerError: boolean;
 	triggerError: unknown;
 }) {
 	return (
 		<>
 			{status === 'failed' && (
-				<p className="text-sm text-destructive">
-					Debug analysis failed. Please try running it again.
-				</p>
+				<div className="text-sm text-destructive">
+					<p>Debug analysis failed. Please try running it again.</p>
+					{failureError && <p className="mt-1 whitespace-pre-wrap break-words">{failureError}</p>}
+				</div>
 			)}
 			{isTriggerError && (
 				<p className="text-sm text-destructive">
@@ -84,6 +87,8 @@ function DebugAnalysisErrors({
 export interface DebugAnalysisViewProps {
 	/** Latest analysis status; `undefined` before the first status read. */
 	status: DebugAnalysisStatus | undefined;
+	/** Recorded failure reason when `status` is `failed` (e.g. the engine error). */
+	failureError?: string | null;
 	/** Whether the panel should show the in-progress affordance + disable buttons. */
 	isRunning: boolean;
 	/** The persisted analysis content row, or `null` when none exists yet. */
@@ -103,6 +108,7 @@ export interface DebugAnalysisViewProps {
  */
 export function DebugAnalysisView({
 	status,
+	failureError,
 	isRunning,
 	analysis,
 	isTriggerError,
@@ -122,6 +128,7 @@ export function DebugAnalysisView({
 				</Button>
 				<DebugAnalysisErrors
 					status={status}
+					failureError={failureError}
 					isTriggerError={isTriggerError}
 					triggerError={triggerError}
 				/>
@@ -147,6 +154,7 @@ export function DebugAnalysisView({
 			{isRunning && <DebugAnalysisRunningIndicator />}
 			<DebugAnalysisErrors
 				status={status}
+				failureError={failureError}
 				isTriggerError={isTriggerError}
 				triggerError={triggerError}
 			/>
@@ -176,6 +184,7 @@ export function DebugAnalysis({ runId }: DebugAnalysisProps) {
 	});
 
 	const status = statusQuery.data?.status;
+	const failureError = statusQuery.data?.status === 'failed' ? statusQuery.data.error : null;
 
 	const triggerMutation = useMutation({
 		mutationFn: () => trpcClient.runs.triggerDebugAnalysis.mutate({ runId }),
@@ -220,6 +229,7 @@ export function DebugAnalysis({ runId }: DebugAnalysisProps) {
 	return (
 		<DebugAnalysisView
 			status={status}
+			failureError={failureError}
 			isRunning={isRunning}
 			analysis={analysisQuery.data ?? null}
 			isTriggerError={triggerMutation.isError}

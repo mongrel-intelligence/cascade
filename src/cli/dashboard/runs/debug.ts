@@ -87,7 +87,9 @@ export default class RunsDebug extends DashboardCommand {
 				// Terminal failure — the analysis errored out. Surface it promptly
 				// instead of polling to the deadline and printing a misleading
 				// timeout message.
-				this.log('Debug analysis failed.');
+				this.log(
+					status.error ? `Debug analysis failed: ${status.error}` : 'Debug analysis failed.',
+				);
 				return;
 			}
 

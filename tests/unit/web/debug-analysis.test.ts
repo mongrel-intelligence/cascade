@@ -248,6 +248,18 @@ describe('DebugAnalysisView — first run (no prior analysis)', () => {
 		expect(html).not.toContain('Debug analysis is running');
 	});
 
+	it('failed with a recorded reason: renders the reason so the real engine error is visible', () => {
+		const html = renderView({
+			status: 'failed',
+			isRunning: false,
+			analysis: null,
+			failureError: 'Model not found: google/gemini-3-flash-preview',
+		});
+		expect(html).toContain('Debug analysis failed');
+		expect(html).toContain('Model not found: google/gemini-3-flash-preview');
+		expect(hasDisabledButton(html)).toBe(false);
+	});
+
 	it('idle with no analysis: shows the empty copy and an enabled Run button', () => {
 		const html = renderView({ status: 'idle', isRunning: false, analysis: null });
 		expect(html).toContain('No debug analysis available');

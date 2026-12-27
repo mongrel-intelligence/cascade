@@ -173,10 +173,89 @@ describe('triggerDebugAnalysis', () => {
 		await triggerDebugAnalysis('run-1', mockProject, mockConfig);
 
 		expect(markDebugAnalysisRunning).toHaveBeenCalledWith('run-1');
+		expect(storeDebugAnalysis).toHaveBeenCalledWith(
+			expect.objectContaining({ analyzedRunId: 'run-1', summary: 'Failed.' }),
+		);
 		// Success clears the durable status row; the persisted analysis is then
 		// the `completed` signal.
 		expect(clearDebugAnalysisStatus).toHaveBeenCalledWith('run-1');
 		expect(markDebugAnalysisFailed).not.toHaveBeenCalled();
+	});
+
+	describe('when the debug agent run fails without throwing', () => {
+		// Regression (WAT-1768): `runAgent` resolves a failed result instead of
+		// throwing on engine errors. The engine's echoed input prompt must never be
+		// stored as a `completed` analysis summary, and the status must read `failed`
+		// with the engine's own error.
+		const echoedPrompt =
+			'Analyze and process the work item with ID: undefined. The work item data has been pre-loaded.';
+
+		beforeEach(() => {
+			vi.mocked(getRunById).mockResolvedValue({
+				id: 'run-1',
+				agentType: 'respond-to-review',
+				status: 'completed',
+			} as ReturnType<typeof getRunById> extends Promise<infer T> ? NonNullable<T> : never);
+			vi.mocked(getRunLogs).mockResolvedValue(null);
+			vi.mocked(getLlmCallsByRunId).mockResolvedValue([]);
+		});
+
+		it('marks failed with the engine error and stores no analysis, posts no comment, keeps the status row', async () => {
+			vi.mocked(runAgent).mockResolvedValue({
+				success: false,
+				output: echoedPrompt,
+				error: 'Model not found: google/gemini-3-flash-preview',
+				runId: 'debug-run-failed',
+			});
+
+			await triggerDebugAnalysis('run-1', mockProject, mockConfig, 'card-1');
+
+			expect(markDebugAnalysisRunning).toHaveBeenCalledWith('run-1');
+			expect(markDebugAnalysisFailed).toHaveBeenCalledWith(
+				'run-1',
+				'Model not found: google/gemini-3-flash-preview',
+			);
+			expect(storeDebugAnalysis).not.toHaveBeenCalled();
+			expect(mockPMProvider.addComment).not.toHaveBeenCalled();
+			expect(clearDebugAnalysisStatus).not.toHaveBeenCalled();
+		});
+
+		it('records a fallback reason naming the debug run when the result has no error text', async () => {
+			vi.mocked(runAgent).mockResolvedValue({
+				success: false,
+				output: echoedPrompt,
+				error: '   ',
+				runId: 'debug-run-noerr',
+			});
+
+			await triggerDebugAnalysis('run-1', mockProject, mockConfig);
+
+			expect(markDebugAnalysisFailed).toHaveBeenCalledTimes(1);
+			const reason = vi.mocked(markDebugAnalysisFailed).mock.calls[0][1];
+			expect(reason).toContain('debug-run-noerr');
+			expect(reason).not.toContain(echoedPrompt);
+			expect(storeDebugAnalysis).not.toHaveBeenCalled();
+			expect(clearDebugAnalysisStatus).not.toHaveBeenCalled();
+		});
+
+		it('logs a warning when the durable failed-write itself fails, without throwing', async () => {
+			vi.mocked(runAgent).mockResolvedValue({
+				success: false,
+				output: '',
+				error: 'Model not found: x',
+				runId: 'debug-run-dbdown',
+			});
+			vi.mocked(markDebugAnalysisFailed).mockRejectedValueOnce(new Error('DB unavailable'));
+
+			await expect(triggerDebugAnalysis('run-1', mockProject, mockConfig)).resolves.toBeUndefined();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to mark debug analysis failed',
+				expect.objectContaining({ analyzedRunId: 'run-1' }),
+			);
+			expect(storeDebugAnalysis).not.toHaveBeenCalled();
+			expect(clearDebugAnalysisStatus).not.toHaveBeenCalled();
+		});
 	});
 
 	it('marks the analysis failed (durably) when the agent throws', async () => {
@@ -198,8 +277,25 @@ describe('triggerDebugAnalysis', () => {
 		expect(markDebugAnalysisRunning).toHaveBeenCalledWith('run-1');
 		// Failure persists `failed` and must NOT clear the status (status should
 		// read `failed`, not `idle`).
-		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-1');
+		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-1', 'Agent crashed');
 		expect(clearDebugAnalysisStatus).not.toHaveBeenCalled();
+	});
+
+	it('records a non-empty fallback reason when the agent throws an error with no message', async () => {
+		vi.mocked(getRunById).mockResolvedValue({
+			id: 'run-1',
+			agentType: 'implementation',
+			status: 'failed',
+		} as ReturnType<typeof getRunById> extends Promise<infer T> ? NonNullable<T> : never);
+		vi.mocked(getRunLogs).mockResolvedValue(null);
+		vi.mocked(getLlmCallsByRunId).mockResolvedValue([]);
+		vi.mocked(runAgent).mockRejectedValue(new Error(''));
+
+		await expect(triggerDebugAnalysis('run-1', mockProject, mockConfig)).rejects.toThrow();
+
+		expect(markDebugAnalysisFailed).toHaveBeenCalledTimes(1);
+		const reason = vi.mocked(markDebugAnalysisFailed).mock.calls[0][1];
+		expect(reason.trim()).not.toBe('');
 	});
 
 	it('logs a warning but still throws the original error when the durable failed-write itself fails', async () => {
@@ -221,7 +317,7 @@ describe('triggerDebugAnalysis', () => {
 			'Agent crashed',
 		);
 
-		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-1');
+		expect(markDebugAnalysisFailed).toHaveBeenCalledWith('run-1', 'Agent crashed');
 		expect(logger.warn).toHaveBeenCalledWith(
 			'Failed to mark debug analysis failed',
 			expect.objectContaining({ analyzedRunId: 'run-1' }),

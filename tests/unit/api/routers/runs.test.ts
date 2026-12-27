@@ -667,14 +667,35 @@ describe('runsRouter', () => {
 			expect(result).toEqual({ status: 'completed' });
 		});
 
-		it('returns failed when the status row is failed and no analysis exists', async () => {
-			mockGetDebugAnalysisRunState.mockResolvedValue({ status: 'failed', updatedAt: new Date() });
+		it('returns failed with the recorded reason when the status row is failed and no analysis exists', async () => {
+			mockGetDebugAnalysisRunState.mockResolvedValue({
+				status: 'failed',
+				updatedAt: new Date(),
+				error: 'Model not found: google/gemini-3-flash-preview',
+			});
 			mockGetDebugAnalysisByRunId.mockResolvedValue(null);
 
 			const caller = createCaller({ user: mockUser, effectiveOrgId: mockUser.orgId });
 			const result = await caller.getDebugAnalysisStatus({ runId: RUN_UUID });
 
-			expect(result).toEqual({ status: 'failed' });
+			expect(result).toEqual({
+				status: 'failed',
+				error: 'Model not found: google/gemini-3-flash-preview',
+			});
+		});
+
+		it('returns failed with a null reason for a failed row written before reasons were recorded', async () => {
+			mockGetDebugAnalysisRunState.mockResolvedValue({
+				status: 'failed',
+				updatedAt: new Date(),
+				error: null,
+			});
+			mockGetDebugAnalysisByRunId.mockResolvedValue(null);
+
+			const caller = createCaller({ user: mockUser, effectiveOrgId: mockUser.orgId });
+			const result = await caller.getDebugAnalysisStatus({ runId: RUN_UUID });
+
+			expect(result).toEqual({ status: 'failed', error: null });
 		});
 
 		it('returns idle when there is no status row and no analysis', async () => {
